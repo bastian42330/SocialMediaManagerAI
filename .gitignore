@@ -6,3 +6,9 @@ token.json
 .env
 .streamlit/secrets.toml
 data/
+# Fichiers de test et sauvegardes
+test_video.mp4
+publications/
+app_conflit_backup.py
+app_sauvegarde.py
+*Set-Content*

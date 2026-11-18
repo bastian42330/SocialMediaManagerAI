@@ -49,6 +49,149 @@ elif code and state:
         st.query_params.clear()
 
 
+# ---------- ANALYSE AUTOMATIQUE ----------
+
+def analyser_performances(videos):
+
+    if not videos:
+        return None
+
+    total_vues = sum(v["vues"] for v in videos)
+    total_likes = sum(v["likes"] for v in videos)
+    total_commentaires = sum(v["commentaires"] for v in videos)
+
+    engagement = (
+        (total_likes + total_commentaires) / total_vues * 100
+        if total_vues > 0 else 0
+    )
+
+    moyenne_vues = total_vues / len(videos)
+
+    meilleure_video = max(
+        videos,
+        key=lambda v: v["vues"]
+    )
+
+    meilleure_interaction = max(
+        videos,
+        key=lambda v: v["likes"] + v["commentaires"]
+    )
+
+    videos_avec_vues = [
+        v for v in videos if v["vues"] > 0
+    ]
+
+    meilleure_engagement = max(
+        videos_avec_vues,
+        key=lambda v: (
+            (v["likes"] + v["commentaires"]) / v["vues"]
+        ),
+        default=None
+    )
+
+    conseils = []
+
+    if total_vues == 0:
+        conseils.append(
+            "Tes vidéos n'ont pas encore de vues enregistrées."
+        )
+    elif engagement < 2:
+        conseils.append(
+            "Essaie de poser une question à ton audience pour "
+            "encourager les commentaires."
+        )
+    else:
+        conseils.append(
+            "Ton engagement est encourageant. Continue à favoriser "
+            "les échanges avec ton audience."
+        )
+
+    if meilleure_video["vues"] > moyenne_vues:
+        conseils.append(
+            "Étudie le sujet et le format de ta vidéo la plus vue "
+            "pour comprendre ce qui a attiré ton audience."
+        )
+
+    if meilleure_engagement is not None:
+        conseils.append(
+            "Observe le contenu de ta vidéo avec le meilleur taux "
+            "d'engagement pour identifier ce qui plaît à ton audience."
+        )
+
+    return {
+        "engagement": engagement,
+        "moyenne_vues": moyenne_vues,
+        "meilleure_video": meilleure_video,
+        "meilleure_interaction": meilleure_interaction,
+        "meilleure_engagement": meilleure_engagement,
+        "conseils": conseils
+    }
+
+
+def afficher_analyse_automatique(videos):
+
+    analyse = analyser_performances(videos)
+
+    if not analyse:
+        st.info("Aucune vidéo disponible pour l'analyse.")
+        return
+
+    st.header("🧠 Analyse intelligente de ta chaîne")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.metric(
+            "Moyenne de vues par vidéo",
+            f"{analyse['moyenne_vues']:,.0f}"
+        )
+
+    with col2:
+        st.metric(
+            "Engagement global",
+            f"{analyse['engagement']:.2f} %"
+        )
+
+    st.subheader("🏆 Vidéo la plus vue")
+
+    st.write(
+        "**" + analyse["meilleure_video"]["titre"] + "**"
+    )
+
+    st.write(
+        f"{analyse['meilleure_video']['vues']:,} vues"
+    )
+
+    st.subheader("💬 Vidéo avec le plus d'interactions")
+
+    st.write(
+        "**" + analyse["meilleure_interaction"]["titre"] + "**"
+    )
+
+    st.subheader("📈 Meilleur taux d'engagement")
+
+    video = analyse["meilleure_engagement"]
+
+    if video is not None:
+        taux = (
+            (video["likes"] + video["commentaires"])
+            / video["vues"] * 100
+        )
+
+        st.write(f"**{video['titre']}**")
+        st.metric(
+            "Taux d'engagement",
+            f"{taux:.2f} %"
+        )
+    else:
+        st.info("Pas assez de vues pour calculer ce taux.")
+
+    st.subheader("💡 Conseils personnalisés")
+
+    for conseil in analyse["conseils"]:
+        st.info(conseil)
+
+
 # ---------- CONNEXION ----------
 
 st.success("Système opérationnel")
@@ -74,11 +217,10 @@ with col2:
 
 st.divider()
 
+
+# ---------- CONNEXION GOOGLE ----------
+
 st.header("📊 Statistiques YouTube")
-
-
-# Sur PC : connexion OAuth Desktop
-# En ligne : connexion OAuth Web
 
 mode_local = os.path.exists("client_secret.json")
 
@@ -86,7 +228,9 @@ if not mode_local:
 
     if not st.session_state.youtube_credentials:
 
-        st.write("Connecte ton compte Google pour récupérer tes statistiques.")
+        st.write(
+            "Connecte ton compte Google pour récupérer tes statistiques."
+        )
 
         try:
             if st.button("🔗 Préparer la connexion YouTube"):
@@ -130,6 +274,14 @@ if st.button("🔄 Actualiser mes statistiques YouTube"):
 
 
 videos = st.session_state.youtube_videos
+
+
+# ---------- AFFICHAGE DE L'ANALYSE ----------
+
+if videos is not None:
+    afficher_analyse_automatique(videos)
+
+st.divider()
 
 
 # ---------- AFFICHAGE DES STATISTIQUES ----------
@@ -243,7 +395,7 @@ if videos is not None:
 
         st.divider()
 
-        # Analyse
+        # Analyse des performances
 
         st.subheader("📈 Analyse des performances")
 
