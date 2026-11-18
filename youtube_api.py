@@ -1,34 +1,133 @@
-﻿import os
-from google_auth_oauthlib.flow import InstalledAppFlow
+﻿
+import os
+import streamlit as st
+
+from google_auth_oauthlib.flow import InstalledAppFlow, Flow
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.readonly"]
 
-def connect_youtube():
+
+# ---------- CONNEXION SUR PC ----------
+
+def connect_youtube_local():
     creds = None
 
     if os.path.exists("token.json"):
-        creds = Credentials.from_authorized_user_file("token.json", SCOPES)
+        creds = Credentials.from_authorized_user_file(
+            "token.json", SCOPES
+        )
+
+    if creds and creds.expired and creds.refresh_token:
+        creds.refresh(Request())
 
     if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-        else:
-            if not os.path.exists("client_secret.json"):
-                raise FileNotFoundError("Fichier client_secret.json introuvable")
-
-            flow = InstalledAppFlow.from_client_secrets_file(
-                "client_secret.json", SCOPES
+        if not os.path.exists("client_secret.json"):
+            raise FileNotFoundError(
+                "Fichier client_secret.json introuvable"
             )
-            creds = flow.run_local_server(port=0)
 
-        with open("token.json", "w", encoding="utf-8") as token:
-            token.write(creds.to_json())
+        flow = InstalledAppFlow.from_client_secrets_file(
+            "client_secret.json", SCOPES
+        )
+        creds = flow.run_local_server(port=0)
+
+    with open("token.json", "w", encoding="utf-8") as token:
+        token.write(creds.to_json())
 
     return build("youtube", "v3", credentials=creds)
 
+
+# ---------- CONNEXION SUR STREAMLIT ----------
+
+def create_web_flow(state=None):
+    config = {
+        "web": {
+            "client_id": st.secrets["google_oauth"]["client_id"],
+            "client_secret": st.secrets["google_oauth"]["client_secret"],
+            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+            "redirect_uris": [
+                st.secrets["google_oauth"]["redirect_uri"]
+            ]
+        }
+    }
+
+    flow = Flow.from_client_config(
+        config,
+        scopes=SCOPES,
+        state=state
+    )
+
+    flow.redirect_uri = st.secrets["google_oauth"]["redirect_uri"]
+    return flow
+
+
+def get_youtube_auth_url():
+    flow = create_web_flow()
+
+    auth_url, state = flow.authorization_url(
+        access_type="offline",
+        include_granted_scopes="true",
+        prompt="consent"
+    )
+
+    st.session_state.youtube_oauth_state = state
+
+    return auth_url
+
+
+def complete_youtube_auth(code, state):
+    expected_state = st.session_state.get("youtube_oauth_state")
+
+    if not expected_state or state != expected_state:
+        raise ValueError("État OAuth invalide. Recommence la connexion.")
+
+    flow = create_web_flow(state=state)
+    flow.fetch_token(code=code)
+
+    st.session_state.youtube_credentials = (
+        flow.credentials.to_json()
+    )
+
+    del st.session_state.youtube_oauth_state
+
+
+def connect_youtube_web():
+    credentials_json = st.session_state.get(
+        "youtube_credentials"
+    )
+
+    if not credentials_json:
+        raise ValueError("Compte YouTube non connecté.")
+
+    creds = Credentials.from_authorized_user_info(
+        __import__("json").loads(credentials_json),
+        SCOPES
+    )
+
+    if creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+        st.session_state.youtube_credentials = creds.to_json()
+
+    if not creds.valid:
+        raise ValueError("Connexion YouTube expirée. Reconnecte ton compte.")
+
+    return build("youtube", "v3", credentials=creds)
+
+
+# ---------- CHOIX DU MODE ----------
+
+def connect_youtube():
+    if os.path.exists("client_secret.json"):
+        return connect_youtube_local()
+
+    return connect_youtube_web()
+
+
+# ---------- RECUPERATION DES VIDEOS ----------
 
 def get_my_videos(max_videos=50):
     youtube = connect_youtube()
@@ -39,11 +138,15 @@ def get_my_videos(max_videos=50):
     ).execute()
 
     channels = channel_response.get("items", [])
+
     if not channels:
         return []
 
     channel = channels[0]
-    uploads_playlist = channel["contentDetails"]["relatedPlaylists"]["uploads"]
+
+    uploads_playlist = (
+        channel["contentDetails"]["relatedPlaylists"]["uploads"]
+    )
 
     playlist_response = youtube.playlistItems().list(
         part="contentDetails",
@@ -81,25 +184,3 @@ def get_my_videos(max_videos=50):
         })
 
     return results
-
-
-if __name__ == "__main__":
-    try:
-        videos = get_my_videos()
-
-        print("\n--- MES VIDEOS YOUTUBE ---\n")
-
-        if not videos:
-            print("Aucune vidéo trouvée sur cette chaîne.")
-
-        for video in videos:
-            print("Titre :", video["titre"])
-            print("Date :", video["date"])
-            print("Vues :", video["vues"])
-            print("Likes :", video["likes"])
-            print("Commentaires :", video["commentaires"])
-            print("Lien :", video["url"])
-            print("-" * 45)
-
-    except Exception as error:
-        print("\nErreur :", error)
