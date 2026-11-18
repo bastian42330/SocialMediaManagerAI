@@ -1,4 +1,6 @@
-﻿
+﻿import secrets
+import hmac
+import hashlib
 import os
 import streamlit as st
 
@@ -65,19 +67,55 @@ def create_web_flow(state=None):
     return flow
 
 
+d
 def get_youtube_auth_url():
-    flow = create_web_flow()
+    # Génère un état signé qui reste vérifiable après le retour de Google
+    secret = st.secrets["google_oauth"]["client_secret"]
+    nonce = secrets.token_urlsafe(24)
 
-    auth_url, state = flow.authorization_url(
+    signature = hmac.new(
+        secret.encode("utf-8"),
+        nonce.encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+
+    state = nonce + "." + signature
+
+    flow = create_web_flow(state=state)
+
+    auth_url, _ = flow.authorization_url(
         access_type="offline",
         include_granted_scopes="true",
         prompt="consent"
     )
 
-    st.session_state.youtube_oauth_state = state
-
     return auth_url
 
+
+def complete_youtube_auth(code, state):
+    if not state or "." not in state:
+        raise ValueError("État OAuth manquant ou invalide.")
+
+    nonce, received_signature = state.rsplit(".", 1)
+
+    secret = st.secrets["google_oauth"]["client_secret"]
+
+    expected_signature = hmac.new(
+        secret.encode("utf-8"),
+        nonce.encode("utf-8"),
+        hashlib.sha256
+    ).hexdigest()
+
+    if not hmac.compare_digest(
+        received_signature,
+        expected_signature
+    ):
+        raise ValueError("Vérification de sécurité OAuth échouée.")
+
+    flow = create_web_flow(state=state)
+    flow.fetch_token(code=code)
+
+    st.session_state.youtube_credentials = flow.credentials.to_json()
 
 def complete_youtube_auth(code, state):
     expected_state = st.session_state.get("youtube_oauth_state")
