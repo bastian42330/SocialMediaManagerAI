@@ -65,7 +65,6 @@ def create_web_flow(state=None):
 
     flow.redirect_uri = st.secrets["google_oauth"]["redirect_uri"]
     return flow
-
 def get_youtube_auth_url():
     # Génère un état signé qui reste vérifiable après le retour de Google
     secret = st.secrets["google_oauth"]["client_secret"]
@@ -115,20 +114,6 @@ def complete_youtube_auth(code, state):
 
     st.session_state.youtube_credentials = flow.credentials.to_json()
 
-def complete_youtube_auth(code, state):
-    expected_state = st.session_state.get("youtube_oauth_state")
-
-    if not expected_state or state != expected_state:
-        raise ValueError("État OAuth invalide. Recommence la connexion.")
-
-    flow = create_web_flow(state=state)
-    flow.fetch_token(code=code)
-
-    st.session_state.youtube_credentials = (
-        flow.credentials.to_json()
-    )
-
-    del st.session_state.youtube_oauth_state
 
 
 def connect_youtube_web():
