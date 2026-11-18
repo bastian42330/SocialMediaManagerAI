@@ -1,13 +1,17 @@
-﻿import secrets
+
+import os
+import json
+import secrets
 import hmac
 import hashlib
-import os
+
 import streamlit as st
 
 from google_auth_oauthlib.flow import InstalledAppFlow, Flow
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.readonly"]
 
@@ -28,12 +32,13 @@ def connect_youtube_local():
     if not creds or not creds.valid:
         if not os.path.exists("client_secret.json"):
             raise FileNotFoundError(
-                "Fichier client_secret.json introuvable"
+                "Fichier client_secret.json introuvable."
             )
 
         flow = InstalledAppFlow.from_client_secrets_file(
             "client_secret.json", SCOPES
         )
+
         creds = flow.run_local_server(port=0)
 
     with open("token.json", "w", encoding="utf-8") as token:
@@ -42,7 +47,7 @@ def connect_youtube_local():
     return build("youtube", "v3", credentials=creds)
 
 
-# ---------- CONNEXION SUR STREAMLIT ----------
+# ---------- CONNEXION WEB ----------
 
 def create_web_flow(state=None):
     config = {
@@ -53,20 +58,25 @@ def create_web_flow(state=None):
             "token_uri": "https://oauth2.googleapis.com/token",
             "redirect_uris": [
                 st.secrets["google_oauth"]["redirect_uri"]
-            ]
+            ],
         }
     }
 
     flow = Flow.from_client_config(
         config,
         scopes=SCOPES,
-        state=state
+        state=state,
+        autogenerate_code_verifier=False,
     )
 
     flow.redirect_uri = st.secrets["google_oauth"]["redirect_uri"]
+
     return flow
+
+
+# ---------- PREPARER LA CONNEXION GOOGLE ----------
+
 def get_youtube_auth_url():
-    # Génère un état signé qui reste vérifiable après le retour de Google
     secret = st.secrets["google_oauth"]["client_secret"]
     nonce = secrets.token_urlsafe(24)
 
@@ -77,19 +87,18 @@ def get_youtube_auth_url():
     ).hexdigest()
 
     state = nonce + "." + signature
-
     flow = create_web_flow(state=state)
 
     auth_url, _ = flow.authorization_url(
-    access_type="offline",
-    include_granted_scopes="true",
-    prompt="consent"
-)
+        access_type="offline",
+        include_granted_scopes="true",
+        prompt="consent"
+    )
 
-st.session_state.youtube_code_verifier = flow.code_verifier
+    return auth_url
 
-return auth_url
 
+# ---------- TERMINER LA CONNEXION GOOGLE ----------
 
 def complete_youtube_auth(code, state):
     if not state or "." not in state:
@@ -102,26 +111,22 @@ def complete_youtube_auth(code, state):
     expected_signature = hmac.new(
         secret.encode("utf-8"),
         nonce.encode("utf-8"),
-        hashlib.sha256
+        hashlib.sha256,
     ).hexdigest()
 
     if not hmac.compare_digest(
         received_signature,
-        expected_signature
+        expected_signature,
     ):
         raise ValueError("Vérification de sécurité OAuth échouée.")
 
     flow = create_web_flow(state=state)
-    flow.code_verifier = st.session_state.get("youtube_code_verifier")
-
-if not flow.code_verifier:
-    raise ValueError("Code verifier introuvable. Recommence la connexion Google.")
-    st.session_state.pop("youtube_code_verifier", None)
     flow.fetch_token(code=code)
 
     st.session_state.youtube_credentials = flow.credentials.to_json()
 
 
+# ---------- UTILISER LA CONNEXION WEB ----------
 
 def connect_youtube_web():
     credentials_json = st.session_state.get(
@@ -132,16 +137,19 @@ def connect_youtube_web():
         raise ValueError("Compte YouTube non connecté.")
 
     creds = Credentials.from_authorized_user_info(
-        __import__("json").loads(credentials_json),
-        SCOPES
+        json.loads(credentials_json),
+        SCOPES,
     )
 
     if creds.expired and creds.refresh_token:
         creds.refresh(Request())
-        st.session_state.youtube_credentials = creds.to_json()
+
+        st.session_state["youtube_credentials"] = creds.to_json()
 
     if not creds.valid:
-        raise ValueError("Connexion YouTube expirée. Reconnecte ton compte.")
+        raise ValueError(
+            "Connexion YouTube expirée. Reconnecte ton compte."
+        )
 
     return build("youtube", "v3", credentials=creds)
 
@@ -162,7 +170,7 @@ def get_my_videos(max_videos=50):
 
     channel_response = youtube.channels().list(
         part="snippet,contentDetails,statistics",
-        mine=True
+        mine=True,
     ).execute()
 
     channels = channel_response.get("items", [])
@@ -179,7 +187,7 @@ def get_my_videos(max_videos=50):
     playlist_response = youtube.playlistItems().list(
         part="contentDetails",
         playlistId=uploads_playlist,
-        maxResults=min(max_videos, 50)
+        maxResults=min(max_videos, 50),
     ).execute()
 
     video_ids = [
@@ -192,7 +200,7 @@ def get_my_videos(max_videos=50):
 
     videos_response = youtube.videos().list(
         part="snippet,statistics",
-        id=",".join(video_ids)
+        id=",".join(video_ids),
     ).execute()
 
     results = []
@@ -208,7 +216,9 @@ def get_my_videos(max_videos=50):
             "vues": int(stats.get("viewCount", 0)),
             "likes": int(stats.get("likeCount", 0)),
             "commentaires": int(stats.get("commentCount", 0)),
-            "url": "https://www.youtube.com/watch?v=" + video["id"]
+            "url": "https://www.youtube.com/watch?v=" + video["id"],
         })
 
     return results
+
+
