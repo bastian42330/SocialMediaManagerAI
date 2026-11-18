@@ -1,5 +1,6 @@
+
 import streamlit as st
-from claude_api import generer_script_video
+from gemini_api import generer_script_video
 
 st.set_page_config(
     page_title="Création vidéo IA",
@@ -8,7 +9,7 @@ st.set_page_config(
 )
 
 st.title("🎬 Création de vidéos avec l'IA")
-st.write("Transforme une idée en projet de vidéo courte.")
+st.write("Transforme une idée en projet de vidéo courte avec Gemini.")
 
 st.divider()
 
@@ -45,7 +46,7 @@ if st.button("✨ Générer mon script", type="primary"):
         st.warning("Écris d'abord un sujet.")
     else:
         try:
-            with st.spinner("Claude prépare ton scénario..."):
+            with st.spinner("Gemini prépare ton scénario..."):
                 script = generer_script_video(
                     sujet=sujet,
                     plateforme=plateforme,
