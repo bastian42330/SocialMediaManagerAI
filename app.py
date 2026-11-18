@@ -1,6 +1,11 @@
-﻿import streamlit as st
+
+import streamlit as st
 from datetime import datetime
 import os
+import csv
+import io
+
+from youtube_api import get_my_videos
 
 st.set_page_config(
     page_title="Social Media Manager AI",
@@ -8,14 +13,43 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("🤖 Social Media Manager AI")
-st.caption("Ton centre de gestion TikTok et YouTube")
-
-# Mémoire temporaire des statistiques
+# Mémoire de l'application
 if "youtube_videos" not in st.session_state:
     st.session_state.youtube_videos = None
 
-# En-tête
+if "youtube_auth_url" not in st.session_state:
+    st.session_state.youtube_auth_url = None
+
+# Détection du mode local ou Cloud
+mode_local = os.path.exists("client_secret.json")
+
+# Gestion du retour Google OAuth
+if not mode_local:
+    code = st.query_params.get("code")
+    state = st.query_params.get("state")
+    oauth_error = st.query_params.get("error")
+
+    if oauth_error:
+        st.error("La connexion Google a été refusée ou interrompue.")
+        st.query_params.clear()
+
+    elif code and state:
+        try:
+            from youtube_api import complete_youtube_auth
+
+            complete_youtube_auth(code, state)
+            st.session_state.youtube_auth_url = None
+            st.query_params.clear()
+            st.success("Compte YouTube connecté !")
+            st.rerun()
+
+        except Exception as error:
+            st.error("Erreur pendant la connexion Google.")
+            st.code(str(error))
+
+st.title("🤖 Social Media Manager AI")
+st.caption("Ton centre de gestion TikTok et YouTube")
+
 st.success("Système opérationnel")
 
 col1, col2 = st.columns(2)
@@ -27,45 +61,84 @@ with col1:
 
 with col2:
     st.subheader("▶️ YouTube")
+
     if st.session_state.youtube_videos is not None:
-        videos = st.session_state.youtube_videos
-        st.metric("Vidéos récupérées", len(videos))
-        st.success("Compte connecté")
+        st.metric(
+            "Vidéos récupérées",
+            len(st.session_state.youtube_videos)
+        )
+        st.success("Statistiques récupérées")
     else:
         st.metric("Vidéos récupérées", "—")
-        st.info("Prêt à récupérer les statistiques")
+        st.info("Connexion YouTube à effectuer")
 
 st.divider()
 
-# Connexion et actualisation YouTube
+# Connexion YouTube
 st.header("📊 Statistiques YouTube")
 
-if not os.path.exists("client_secret.json"):
-    st.error("Fichier client_secret.json introuvable.")
-elif st.button("🔄 Actualiser mes statistiques YouTube"):
-    try:
-        from youtube_api import get_my_videos
+if mode_local:
+    st.info("Mode local : connexion Google disponible depuis ton ordinateur.")
 
-        with st.spinner("Récupération de tes vidéos YouTube..."):
-            st.session_state.youtube_videos = get_my_videos(50)
+    if st.button("🔄 Connecter / Actualiser YouTube"):
+        try:
+            with st.spinner("Connexion et récupération des vidéos..."):
+                st.session_state.youtube_videos = get_my_videos(50)
 
-        st.success("Statistiques actualisées !")
+            st.success("Statistiques actualisées !")
 
-    except Exception as error:
-        st.error("Impossible de récupérer les statistiques.")
-        st.code(str(error))
+        except Exception as error:
+            st.error("Impossible de récupérer les statistiques.")
+            st.code(str(error))
+
+else:
+    if not st.session_state.get("youtube_credentials"):
+        st.info("Connecte ton compte YouTube avec Google.")
+
+        if st.button("🔐 Préparer la connexion YouTube"):
+            try:
+                from youtube_api import get_youtube_auth_url
+
+                st.session_state.youtube_auth_url = get_youtube_auth_url()
+
+            except Exception as error:
+                st.error("Impossible de préparer la connexion Google.")
+                st.code(str(error))
+
+        if st.session_state.youtube_auth_url:
+            st.link_button(
+                "Se connecter avec Google",
+                st.session_state.youtube_auth_url
+            )
+
+    else:
+        st.success("Compte Google connecté.")
+
+        if st.button("🔄 Actualiser mes statistiques YouTube"):
+            try:
+                with st.spinner("Récupération de tes vidéos..."):
+                    st.session_state.youtube_videos = get_my_videos(50)
+
+                st.success("Statistiques actualisées !")
+
+            except Exception as error:
+                st.error("Impossible de récupérer les statistiques.")
+                st.code(str(error))
 
 videos = st.session_state.youtube_videos
 
+# Affichage des statistiques
 if videos is not None:
+
     if videos:
         total_views = sum(v["vues"] for v in videos)
         total_likes = sum(v["likes"] for v in videos)
         total_comments = sum(v["commentaires"] for v in videos)
 
-        st.caption("Statistiques cumulées des vidéos récupérées (50 maximum).")
+        st.caption("Statistiques cumulées des 50 vidéos maximum récupérées.")
 
         c1, c2, c3, c4 = st.columns(4)
+
         c1.metric("🎬 Vidéos", len(videos))
         c2.metric("👁️ Vues", f"{total_views:,}".replace(",", " "))
         c3.metric("❤️ Likes", f"{total_likes:,}".replace(",", " "))
@@ -73,7 +146,6 @@ if videos is not None:
 
         st.divider()
 
-        # Liste des vidéos
         st.subheader("📋 Liste de mes vidéos")
 
         recherche = st.text_input("Rechercher une vidéo par son titre")
@@ -85,7 +157,12 @@ if videos is not None:
 
         tri = st.selectbox(
             "Trier les vidéos par",
-            ["Plus de vues", "Plus de likes", "Plus de commentaires", "Plus récentes"]
+            [
+                "Plus de vues",
+                "Plus de likes",
+                "Plus de commentaires",
+                "Plus récentes"
+            ]
         )
 
         if tri == "Plus de vues":
@@ -98,6 +175,7 @@ if videos is not None:
             videos_filtrees.sort(key=lambda v: v["date"], reverse=True)
 
         lignes = []
+
         for v in videos_filtrees:
             lignes.append({
                 "Titre": v["titre"],
@@ -119,7 +197,6 @@ if videos is not None:
 
         st.divider()
 
-        # Meilleures vidéos
         st.subheader("🏆 Classement des meilleures vidéos")
 
         classement = sorted(
@@ -136,7 +213,6 @@ if videos is not None:
 
         st.divider()
 
-        # Analyse des performances
         st.subheader("📈 Analyse des performances")
 
         taux_engagement = (
@@ -144,16 +220,9 @@ if videos is not None:
             if total_views > 0 else 0
         )
 
-        st.metric(
-            "Taux d'engagement",
-            f"{taux_engagement:.2f} %"
-        )
+        st.metric("Taux d'engagement", f"{taux_engagement:.2f} %")
+        st.caption("Calcul : (likes + commentaires) / vues × 100")
 
-        st.caption(
-            "Calcul : (likes + commentaires) / vues × 100"
-        )
-
-        # Graphique des vues
         st.subheader("👁️ Vues par vidéo")
 
         top_vues = sorted(
@@ -162,14 +231,11 @@ if videos is not None:
             reverse=True
         )[:10]
 
-        donnees_vues = {
+        st.bar_chart({
             v["titre"][:35]: v["vues"]
             for v in top_vues
-        }
+        })
 
-        st.bar_chart(donnees_vues)
-
-        # Graphique des likes
         st.subheader("❤️ Likes par vidéo")
 
         top_likes = sorted(
@@ -178,19 +244,17 @@ if videos is not None:
             reverse=True
         )[:10]
 
-        donnees_likes = {
+        st.bar_chart({
             v["titre"][:35]: v["likes"]
             for v in top_likes
-        }
-
-        st.bar_chart(donnees_likes)
-
-        # Export CSV
-        import csv
-        import io
+        })
 
         sortie = io.StringIO()
-        colonnes = ["id", "titre", "date", "vues", "likes", "commentaires", "url"]
+
+        colonnes = [
+            "id", "titre", "date",
+            "vues", "likes", "commentaires", "url"
+        ]
 
         writer = csv.DictWriter(sortie, fieldnames=colonnes)
         writer.writeheader()
@@ -205,9 +269,6 @@ if videos is not None:
 
     else:
         st.warning("Aucune vidéo trouvée sur cette chaîne.")
-
-else:
-    st.info("Clique sur « Actualiser mes statistiques YouTube » pour charger tes vidéos.")
 
 st.divider()
 
@@ -230,8 +291,16 @@ st.divider()
 
 # État du système
 st.subheader("⚙️ État du système")
+
 st.write("Date :", datetime.now().strftime("%d/%m/%Y %H:%M:%S"))
-st.write("YouTube :", "Connecté" if videos is not None else "En attente")
+
+youtube_connecte = (
+    st.session_state.youtube_videos is not None
+    or bool(st.session_state.get("youtube_credentials"))
+    or (mode_local and os.path.exists("token.json"))
+)
+
+st.write("YouTube :", "Connecté" if youtube_connecte else "En attente")
 st.write("TikTok : En attente")
 st.write("Intelligence artificielle : À connecter")
 st.write("Automatisations : En préparation")
