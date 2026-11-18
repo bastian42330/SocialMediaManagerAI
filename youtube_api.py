@@ -66,8 +66,6 @@ def create_web_flow(state=None):
     flow.redirect_uri = st.secrets["google_oauth"]["redirect_uri"]
     return flow
 
-
-d
 def get_youtube_auth_url():
     # Génère un état signé qui reste vérifiable après le retour de Google
     secret = st.secrets["google_oauth"]["client_secret"]
