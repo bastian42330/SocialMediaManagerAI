@@ -81,12 +81,14 @@ def get_youtube_auth_url():
     flow = create_web_flow(state=state)
 
     auth_url, _ = flow.authorization_url(
-        access_type="offline",
-        include_granted_scopes="true",
-        prompt="consent"
-    )
+    access_type="offline",
+    include_granted_scopes="true",
+    prompt="consent"
+)
 
-    return auth_url
+st.session_state.youtube_code_verifier = flow.code_verifier
+
+return auth_url
 
 
 def complete_youtube_auth(code, state):
@@ -110,6 +112,11 @@ def complete_youtube_auth(code, state):
         raise ValueError("Vérification de sécurité OAuth échouée.")
 
     flow = create_web_flow(state=state)
+    flow.code_verifier = st.session_state.get("youtube_code_verifier")
+
+if not flow.code_verifier:
+    raise ValueError("Code verifier introuvable. Recommence la connexion Google.")
+    st.session_state.pop("youtube_code_verifier", None)
     flow.fetch_token(code=code)
 
     st.session_state.youtube_credentials = flow.credentials.to_json()
