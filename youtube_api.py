@@ -11,9 +11,13 @@ from google_auth_oauthlib.flow import InstalledAppFlow, Flow
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload
 
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.readonly"]
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/youtube.upload",
+]
 
 
 # ---------- CONNEXION SUR PC ----------
@@ -25,6 +29,11 @@ def connect_youtube_local():
         creds = Credentials.from_authorized_user_file(
             "token.json", SCOPES
         )
+
+        # Ancien jeton sans le droit d'envoyer des vidéos :
+        # on redemande l'autorisation une fois.
+        if not creds.has_scopes(SCOPES):
+            creds = None
 
     if creds and creds.expired and creds.refresh_token:
         creds.refresh(Request())
@@ -222,3 +231,71 @@ def get_my_videos(max_videos=50):
     return results
 
 
+# ---------- PUBLICATION D'UNE VIDEO ----------
+
+def upload_video(
+    chemin_video,
+    titre,
+    description="",
+    tags=None,
+    visibilite="public",
+    pour_enfants=False,
+    categorie="22",
+    progression=None,
+):
+    """Envoie une vidéo sur la chaîne connectée et renvoie son ID.
+
+    visibilite : "public", "unlisted" ou "private".
+    categorie : 22 = People & Blogs, 24 = Divertissement,
+                27 = Éducation, 28 = Science & Technologie.
+    progression : fonction optionnelle appelée avec un nombre
+                  entre 0 et 1 pendant l'envoi.
+    """
+
+    if not os.path.isfile(chemin_video):
+        raise FileNotFoundError(f"Vidéo introuvable : {chemin_video}")
+
+    if not titre or not titre.strip():
+        raise ValueError("Le titre de la vidéo est obligatoire.")
+
+    youtube = connect_youtube()
+
+    body = {
+        "snippet": {
+            "title": titre.strip()[:100],
+            "description": (description or "")[:5000],
+            "tags": tags or [],
+            "categoryId": categorie,
+            "defaultLanguage": "fr",
+        },
+        "status": {
+            "privacyStatus": visibilite,
+            "selfDeclaredMadeForKids": pour_enfants,
+        },
+    }
+
+    media = MediaFileUpload(
+        chemin_video,
+        mimetype="video/mp4",
+        chunksize=8 * 1024 * 1024,
+        resumable=True,
+    )
+
+    requete = youtube.videos().insert(
+        part="snippet,status",
+        body=body,
+        media_body=media,
+    )
+
+    reponse = None
+
+    while reponse is None:
+        statut, reponse = requete.next_chunk()
+
+        if statut and progression:
+            progression(statut.progress())
+
+    if progression:
+        progression(1.0)
+
+    return reponse["id"]
